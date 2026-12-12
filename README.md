@@ -4,7 +4,7 @@
 
 > **给读到这份文件的 AI**
 >
-> 这个文件夹本身就是一个 WorkBuddy skill 包，`SKILL.md` 是它的指令入口。
+> 这个文件夹本身就是一个 WorkBuddy skill 包。`AGENTS.md` 是给 agent 的安全入口，`SKILL.md` 是 skill 的指令入口——**先读 `AGENTS.md`**，里面有安装判断逻辑。
 >
 > 先检测是否已安装：看 `~/.workbuddy/skills/桌面整理助手` 是否存在（软链接也算）。
 >

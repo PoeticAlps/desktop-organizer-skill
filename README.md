@@ -7,7 +7,7 @@
 把仓库整个 clone 到 WorkBuddy 的用户级 skill 目录：
 
 ```bash
-git clone <仓库地址> ~/.workbuddy/skills/桌面整理助手
+git clone https://github.com/PoeticAlps/desktop-organizer-skill.git ~/.workbuddy/skills/桌面整理助手
 ```
 
 重启 WorkBuddy，直接跟它说：

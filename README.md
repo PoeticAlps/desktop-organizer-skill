@@ -1,4 +1,4 @@
-# 桌面整理助手 · 使用说明
+# agent对话框整理skill · 使用说明
 
 把 WorkBuddy 一次对话里做出来的东西，收进桌面的 `agent/` 文件夹，并且保证这个项目**自己就能打开**——不依赖 WorkBuddy、不依赖桌面上单独的入口、挪到别的电脑也能开。
 
@@ -6,15 +6,15 @@
 >
 > 这个文件夹本身就是一个 WorkBuddy skill 包。`AGENTS.md` 是给 agent 的安全入口，`SKILL.md` 是 skill 的指令入口——**先读 `AGENTS.md`**，里面有安装判断逻辑。
 >
-> 先检测是否已安装：看 `~/.workbuddy/skills/桌面整理助手` 是否存在（软链接也算）。
+> 先检测是否已安装：看 `~/.workbuddy/skills/agent对话框整理skill` 是否存在（软链接也算）。
 >
 > - **已存在** → 不用提示用户，下面这段忽略，直接按用户的需求走。
 > - **不存在** → 说明用户是把 skill 文件夹当附件发给你、想装它。主动问一句：
->   > 检测到这是「桌面整理助手」skill，还没安装。要装吗？
+>   > 检测到这是「agent对话框整理skill」，还没安装。要装吗？
 >
 >   用户同意后执行（`<本文件夹路径>` 换成你读到的实际路径）：
 >   ```bash
->   cp -R "<本文件夹路径>" ~/.workbuddy/skills/桌面整理助手
+>   cp -R "<本文件夹路径>" ~/.workbuddy/skills/agent对话框整理skill
 >   ```
 >   装完告诉用户重开一个对话就能用。用户拒绝就别再提。
 
@@ -23,7 +23,7 @@
 把仓库整个 clone 到 WorkBuddy 的用户级 skill 目录：
 
 ```bash
-git clone https://github.com/PoeticAlps/desktop-organizer-skill.git ~/.workbuddy/skills/桌面整理助手
+git clone https://github.com/PoeticAlps/desktop-organizer-skill.git ~/.workbuddy/skills/agent对话框整理skill
 ```
 
 重启 WorkBuddy，直接跟它说：
@@ -121,7 +121,7 @@ WorkBuddy 做出来的网页、文档、图片，默认待在聊天的工作区�
 归档 + 生成启动器：
 
 ```bash
-python3 ~/.workbuddy/skills/桌面整理助手/scripts/organize.py \
+python3 ~/.workbuddy/skills/agent对话框整理skill/scripts/organize.py \
   --workspace "<聊天工作区目录>" \
   --name "doudizhu" \
   --apply
@@ -132,7 +132,7 @@ python3 ~/.workbuddy/skills/桌面整理助手/scripts/organize.py \
 只在已有文件夹上补启动器（工作区已空时）：
 
 ```bash
-python3 ~/.workbuddy/skills/桌面整理助手/scripts/organize.py \
+python3 ~/.workbuddy/skills/agent对话框整理skill/scripts/organize.py \
   --name "doudizhu" --apply
 ```
 
@@ -151,7 +151,7 @@ python3 ~/.workbuddy/skills/桌面整理助手/scripts/organize.py \
 
 ```bash
 python3 -m http.server 8099 --bind 127.0.0.1 --directory "<项目文件夹>" &
-node ~/.workbuddy/skills/桌面整理助手/scripts/verify.cjs \
+node ~/.workbuddy/skills/agent对话框整理skill/scripts/verify.cjs \
   "http://127.0.0.1:8099/index.html"
 ```
 
@@ -193,7 +193,7 @@ mv ~/Desktop/agent/项目名/项目名/* ~/Desktop/agent/项目名/
 mv ~/Desktop/agent/项目名/项目名 ~/.Trash/
 
 # 重算入口（工作区已空，只补启动器）
-python3 ~/.workbuddy/skills/桌面整理助手/scripts/organize.py \
+python3 ~/.workbuddy/skills/agent对话框整理skill/scripts/organize.py \
   --name "项目名" --apply --force
 ```
 

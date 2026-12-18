@@ -242,6 +242,111 @@ exec "$ENTRY"
 '''
 
 # 内部启动器文件名用项目名，不加"打开"
+# 服务/业务型项目的启动器：不起 HTTP 服务，直接执行项目自带的启动脚本
+SERVICE_LAUNCH_IN_MAC = '''#!/bin/zsh
+# 服务型项目启动器：直接执行项目自带的启动脚本
+DEPS="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+TARGET="$DEPS/__ENTRY__"
+if [ ! -f "$TARGET" ]; then
+  echo "找不到启动脚本：$TARGET"
+  read "?按回车关闭"
+  exit 1
+fi
+echo "项目目录: $DEPS"
+echo "执行: $TARGET"
+exec /bin/bash "$TARGET"
+'''
+
+SERVICE_LAUNCH_IN_WIN = '''@echo off
+chcp 65001 >nul
+echo 这是服务/业务型项目（macOS launchd + shell 启动脚本）。
+echo Windows 下请改用项目自带的启动方式，或到 macOS 上运行 _启动器\\__NAME__.command
+pause
+'''
+
+SERVICE_LAUNCH_IN_LINUX = '''#!/bin/sh
+DEPS=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+TARGET="$DEPS/__ENTRY__"
+if [ ! -f "$TARGET" ]; then echo "找不到启动脚本: $TARGET"; exit 1; fi
+exec /bin/sh "$TARGET"
+'''
+
+SERVICE_INTERNAL = {
+    "macos": ("__NAME__.command", SERVICE_LAUNCH_IN_MAC, 0o755),
+    "windows": ("__NAME__.bat", SERVICE_LAUNCH_IN_WIN, None),
+    "linux": ("__NAME__.sh", SERVICE_LAUNCH_IN_LINUX, 0o755),
+}
+
+# 服务型项目：为每个自带 .command 生成桌面转发入口（项目名前缀，避免跨项目撞名）
+ACTION_FWD_MAC = '''#!/bin/zsh
+# 转发到 agent/__PROJECT__/ 里项目自带的启动脚本
+PROJ="$HOME/Desktop/agent/__PROJECT__"
+ENTRY="$PROJ/__ENTRY__"
+if [ ! -f "$ENTRY" ]; then
+  echo "找不到启动脚本：$ENTRY"
+  read "?按回车关闭"
+  exit 1
+fi
+exec /bin/bash "$ENTRY"
+'''
+
+# 服务型项目：桌面默认入口（文件名为「项目名 动作」），转发到项目内启动器
+SERVICE_DESK_MAC = '''#!/bin/zsh
+# 桌面入口：转发到项目内的服务型启动器
+PROJ="$HOME/Desktop/agent/__PROJECT__"
+ENTRY="$PROJ/_启动器/__PROJECT__.command"
+if [ ! -x "$ENTRY" ]; then
+  echo "找不到启动器：$ENTRY"
+  read "?按回车关闭"
+  exit 1
+fi
+exec "$ENTRY"
+'''
+
+SERVICE_HINTS = ("领取", "签到", "checkin", "claim", "立即", "启动", "start", "run", "恢复")
+
+
+def detect_mode(deps_dir: Path, explicit: str | None) -> str:
+    """static=静态网页；service=服务/业务型（自带 .command、launchd、node 后端）。"""
+    if explicit in ("static", "service"):
+        return explicit
+    root = deps_dir
+    if (root / "index.html").is_file():
+        return "static"
+    if (root / "launchagents").is_dir():
+        return "service"
+    if (root / "package.json").is_file():
+        return "service"
+    if any(root.glob("*.command")):
+        return "service"
+    return "static" if list(root.rglob("*.html")) else "service"
+
+
+def service_commands(deps_dir: Path) -> list[Path]:
+    return sorted((p for p in deps_dir.glob("*.command") if p.is_file()), key=lambda p: p.name)
+
+
+def pick_entry_command(deps_dir: Path, explicit: str | None) -> str:
+    """服务型项目的默认启动脚本（相对项目根）。多脚本时优先业务类（领取/签到/启动）。"""
+    if explicit:
+        p = (deps_dir / explicit).resolve()
+        if not p.is_file() or deps_dir.resolve() not in p.parents:
+            raise SystemExit(f"--entry-command 必须指向项目内的启动脚本: {explicit}")
+        return p.relative_to(deps_dir.resolve()).as_posix()
+    cmds = service_commands(deps_dir)
+    if not cmds:
+        raise SystemExit("服务型项目需要 --entry-command 指定项目自带的启动脚本（项目根下没有 *.command）")
+    hinted = None
+    for h in SERVICE_HINTS:
+        for p in cmds:
+            if h.lower() in p.stem.lower():
+                hinted = p
+                break
+        if hinted:
+            break
+    return (hinted or cmds[0]).name
+
+
 INTERNAL = {
     "macos": ("__NAME__.command", LAUNCH_IN_MAC, 0o755),
     "windows": ("__NAME__.bat", LAUNCH_IN_WIN, None),
@@ -276,12 +381,23 @@ def write_new(path: Path, content: str, mode: int | None, force: bool) -> bool:
     return True
 
 
-def readme_text(name: str, entry: str, source: Path, when: str) -> str:
-    return f"""# {name}
+def readme_text(name: str, entry: str, source: Path, when: str, mode: str = "static") -> str:
+    if mode == "service":
+        open_section = f"""## 怎么打开
 
-从 WorkBuddy 对话归档出来的作品，依赖全在这个文件夹里。
+- macOS：双击 `_启动器/{name}.command`，会直接执行项目自带的 `{entry}`（不走浏览器）
+- Windows：`_启动器/{name}.bat` 只是提示；这类项目请在 macOS 上运行
+- Linux：运行 `_启动器/{name}.sh`
 
-## 怎么打开
+桌面 `command/{name}.command` 是转发入口；`command/{name}-*.command` 是项目里每个脚本的独立入口（项目名前缀，避免跨项目撞名）。
+
+## 这是服务/业务型项目
+
+不是静态网页，**不要**用浏览器直接开。它靠项目自带的启动脚本干活（执行任务、恢复定时服务）。
+
+"""
+    else:
+        open_section = f"""## 怎么打开
 
 - macOS：双击 `_启动器/{name}.command`
 - Windows：双击 `_启动器/{name}.bat`
@@ -295,7 +411,12 @@ def readme_text(name: str, entry: str, source: Path, when: str) -> str:
 启动器会在本机起一个临时 HTTP 服务（127.0.0.1:8095 起），用浏览器打开，
 关掉启动器窗口服务就停。
 
-## 挪位置
+"""
+    return f"""# {name}
+
+从 WorkBuddy 对话归档出来的作品，依赖全在这个文件夹里。
+
+{open_section}## 挪位置
 
 整个文件夹挪到哪都能用，启动器按自身位置找依赖，不认桌面路径。
 
@@ -303,6 +424,7 @@ def readme_text(name: str, entry: str, source: Path, when: str) -> str:
 
 - 工作区：`{source}`
 - 归档时间：`{when}`
+- 类型：`{mode}`
 - 入口：`{entry}`
 
 更多细节见 `manifest.json`。
@@ -356,6 +478,12 @@ def main() -> None:
                     help="在会话工作区写 已归档.md 路标；默认不写")
     ap.add_argument("--platform", choices=["auto", "macos", "windows", "linux"],
                     default="auto", help="命令启动器平台，默认按当前系统判断")
+    ap.add_argument("--launch-mode", choices=["auto", "static", "service"], default="auto",
+                    help="项目类型：auto 自动判断；static 静态网页；service 服务/业务型（直接执行自带 .command）")
+    ap.add_argument("--entry-command", help="服务型项目默认启动脚本，相对项目根，如 立即领取.command")
+    ap.add_argument("--entry-label", help="服务型桌面入口的显示名，默认取启动脚本名，如 自动领取")
+    ap.add_argument("--all-command-entries", action="store_true",
+                    help="服务型：除默认入口外，为项目每个自带 .command 都生成桌面入口（默认只生成一个）")
     ap.add_argument("--force", action="store_true", help="允许覆盖已有文件")
     ap.add_argument("--apply", action="store_true", help="真正执行；不加则只演练")
     args = ap.parse_args()
@@ -377,7 +505,7 @@ def main() -> None:
         )
 
     target = AGENTS_DIR / name
-    step1_needed = bool(outputs)
+    step1_needed = bool(outputs) and workspace != target.resolve()
     out_name = args.out or f"{name}.html"
     out = DESKTOP / out_name
     plat = detect_platform() if args.platform == "auto" else args.platform
@@ -387,7 +515,12 @@ def main() -> None:
     print("=== 计划 ===")
     print(f"工作区: {workspace}")
     print(f"会话路标 -> {'写入 ' + str(workspace / SIGNPOST_FILE) if args.with_signpost else '跳过（默认不写，加 --with-signpost 才写）'}")
-    print(f"第一步 归档: {'执行' if step1_needed else '跳过（工作区无待归档产出）'}")
+    if step1_needed:
+        print("第一步 归档: 执行")
+    elif outputs and workspace == target.resolve():
+        print("第一步 归档: 跳过（源目录就是 agent 目标目录，无需搬动）")
+    else:
+        print("第一步 归档: 跳过（工作区无待归档产出）")
     if step1_needed:
         roots = [p for p in outputs if p.is_dir() and p.name == name]
         if roots:
@@ -397,11 +530,29 @@ def main() -> None:
             shown = [(p, target / p.name) for p in outputs]
         for src, dest in shown:
             print(f"  {src}  ->  {dest}")
-    print(f"第二步 自包含: 入口 {'(待定: ' + args.html + ')' if args.html else 'index.html'}")
+    preview_deps = target if target.is_dir() else None
+    preview_mode = detect_mode(preview_deps, args.launch_mode) if preview_deps else args.launch_mode
+    if preview_deps and preview_mode == "service":
+        try:
+            preview_entry = pick_entry_command(preview_deps, args.entry_command)
+        except SystemExit as e:
+            preview_entry = f"（错误: {e}）"
+    else:
+        preview_entry = args.entry_command or args.html
+    print(f"第二步 自包含: 类型 {preview_mode}，入口 {preview_entry or '自动判断'}")
+    if preview_deps and preview_mode == "service":
+        print("  服务入口 -> 默认只一个；需要多脚本入口加 --all-command-entries")
     print(f"  说明    -> {target / README_FILE}")
     print(f"  来源    -> {target / MANIFEST_FILE}")
     print(f"  启动器  -> {target / LAUNCHER_DIR}/ (macOS / Windows / Linux 三套)")
-    print(f"  命令入口 -> {'跳过（--no-desktop-launcher）' if args.no_desktop_launcher else launcher_path}")
+    if args.no_desktop_launcher:
+        cmd_shown = "跳过（--no-desktop-launcher）"
+    elif preview_mode == "service":
+        _plabel = args.entry_label or (Path(preview_entry).stem if preview_entry and not str(preview_entry).startswith("（") else "<动作>")
+        cmd_shown = COMMANDS_DIR / f"{name} {_plabel}.command"
+    else:
+        cmd_shown = launcher_path
+    print(f"  命令入口 -> {cmd_shown}")
     if args.with_html:
         print(f"  成品 HTML -> {out}")
     else:
@@ -459,8 +610,15 @@ def main() -> None:
         else:
             raise SystemExit(f"项目文件夹不存在: {target}")
 
-    html = pick_html(deps_dir, args.html)
-    entry = html.relative_to(deps_dir).as_posix()
+    mode = detect_mode(deps_dir, args.launch_mode)
+    html = None
+    entry_command = None
+    if mode == "static":
+        html = pick_html(deps_dir, args.html)
+        entry = html.relative_to(deps_dir).as_posix()
+    else:
+        entry_command = pick_entry_command(deps_dir, args.entry_command)
+        entry = entry_command
     when = datetime.now().astimezone().isoformat(timespec="seconds")
     count, size = tree_stats([deps_dir])
 
@@ -468,31 +626,56 @@ def main() -> None:
     if args.with_signpost and workspace.is_dir() and workspace != deps_dir:
         write_new(workspace / SIGNPOST_FILE,
                   signpost_text(name, deps_dir, entry, when), None, args.force)
-    write_new(deps_dir / README_FILE, readme_text(name, entry, workspace, when), None, args.force)
+    write_new(deps_dir / README_FILE, readme_text(name, entry, workspace, when, mode), None, args.force)
+    internal = SERVICE_INTERNAL if mode == "service" else INTERNAL
     manifest = {
-        "generator": "桌面整理助手",
+        "generator": "agent对话框整理skill",
         "name": name,
+        "mode": mode,
         "entry": entry,
         "source_workspace": str(workspace),
         "archived_at": when,
         "file_count_at_archive": count,
         "total_bytes_at_archive": size,
-        "internal_launchers": {k: v[0] for k, v in INTERNAL.items()},
+        "internal_launchers": {k: v[0] for k, v in internal.items()},
     }
+    if mode == "service":
+        manifest["entry_command"] = entry_command
+        manifest["project_commands"] = [p.name for p in service_commands(deps_dir)]
     write_new(deps_dir / MANIFEST_FILE,
               json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", None, args.force)
-    for key, (_fname, tpl, mode) in INTERNAL.items():
+    for key, (_fname, tpl, lmode) in internal.items():
         write_new(deps_dir / LAUNCHER_DIR / launcher_name(key, name),
-                  render(tpl, name, entry), mode, args.force)
+                  render(tpl, name, entry), lmode, args.force)
 
+    action_paths: list[Path] = []
     if not args.no_desktop_launcher:
-        _fname, tpl, mode = DESKTOP_L[plat]
-        write_new(launcher_path, render(tpl, name, entry), mode, args.force)
+        if mode == "service" and plat == "macos":
+            label = args.entry_label or Path(entry_command).stem
+            apath = COMMANDS_DIR / f"{name} {label}.command"
+            write_new(apath, SERVICE_DESK_MAC.replace("__PROJECT__", name), 0o755, args.force)
+            action_paths.append(apath)
+            launcher_path = apath
+            if args.all_command_entries:
+                for p in service_commands(deps_dir):
+                    if p.name == entry_command:
+                        continue
+                    aname = f"{name} {p.stem}"
+                    ap2 = COMMANDS_DIR / f"{aname}.command"
+                    body = ACTION_FWD_MAC.replace("__PROJECT__", name)
+                    write_new(ap2, render(body, aname, p.name), 0o755, args.force)
+                    action_paths.append(ap2)
+        elif mode == "service":
+            # 非 macOS 不生成桌面入口，用项目内 _启动器
+            launcher_path = None
+        else:
+            _fname, tpl, lmode = DESKTOP_L[plat]
+            write_new(launcher_path, render(tpl, name, entry), lmode, args.force)
     else:
         launcher_path = None
 
     deliverable = None
-    if args.with_html:
+    if args.with_html and html:
         notes = make_standalone_entry(html, name, out, args.force)
         deliverable = out
         print(f"\n成品 HTML: {notes}")
@@ -504,7 +687,10 @@ def main() -> None:
         "launcher": str(launcher_path) if launcher_path else None,
         "deliverable": str(deliverable) if deliverable else None,
         "dependencies": str(deps_dir),
-        "source_html": str(html),
+        "mode": mode,
+        "entry_command": entry_command,
+        "source_html": str(html) if html else None,
+        "action_entries": [str(p) for p in action_paths],
         "archived": step1_needed,
         "platform": plat,
         "signpost": str(workspace / SIGNPOST_FILE) if args.with_signpost else None,

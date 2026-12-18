@@ -1,13 +1,13 @@
 ---
-name: 桌面整理助手
-description: 把一个聊天窗口里的产出文件归档到桌面，做成自包含作品文件夹——自带说明、来源记录和 macOS/Windows/Linux 三套启动器，桌面只放当前系统的一个转发入口。触发词：桌面整理助手、归档到桌面、成品与依赖分离、作品落地桌面、把文件移到桌面、整理这个聊天窗口的文件。
+name: agent对话框整理skill
+description: 把一个聊天窗口里的产出文件归档到桌面，做成自包含作品文件夹——自带说明、来源记录和 macOS/Windows/Linux 三套启动器，桌面只放当前系统的一个转发入口。触发词：agent对话框整理skill、归档到桌面、成品与依赖分离、作品落地桌面、把文件移到桌面、整理这个聊天窗口的文件、桌面整理 / agent对话框整理（旧名兼容）。
 ---
 
-# 桌面整理助手
+# agent对话框整理skill
 
 一个 skill，两步，自动判断是否需要第一步。用户的实际措辞优先：只说「归档」就只做第一步，只说「分离」就只做第二步。
 
-**安装检测**：若本文件是作为附件被读取的（不在已安装的 skill 目录里），先读同目录的 `AGENTS.md`，按里面的判断逻辑处理；或简单检查 `~/.workbuddy/skills/桌面整理助手` 是否存在——不存在就问用户「检测到桌面整理助手 skill，还没安装，要装吗？」；同意则把本文件夹复制到该路径，提示用户新开对话后用。已存在则跳过，直接按用户的需求执行归档，不要反复提示安装。
+**安装检测**：若本文件是作为附件被读取的（不在已安装的 skill 目录里），先读同目录的 `AGENTS.md`，按里面的判断逻辑处理；或简单检查 `~/.workbuddy/skills/agent对话框整理skill` 是否存在——不存在就问用户「检测到「agent对话框整理skill」，还没安装，要装吗？」；同意则把本文件夹复制到该路径，提示用户新开对话后用。已存在则跳过，直接按用户的需求执行归档，不要反复提示安装。
 
 ## 产出布局（默认）
 
@@ -24,6 +24,15 @@ description: 把一个聊天窗口里的产出文件归档到桌面，做成自�
     └── <项目名>.sh               ← Linux
 ```
 
+**服务/业务型项目额外布局**（自带 `.command`、launchd、node 后端）：
+
+```
+~/Desktop/command/<项目名> <动作>.command          ← 默认只这一个入口，转发到 _启动器
+~/Desktop/agent/<项目名>/_启动器/<项目名>.command  ← 直接执行项目自带脚本，不起 HTTP 服务
+```
+
+**命名与数量**：桌面入口默认只生成一个，名为「`<项目名> <动作>`」（如 `zaoba 自动领取.command`，空格分隔，项目名前缀保证跨项目不撞名）。确实需要多入口时加 `--all-command-entries`，按同样的「`<项目名> <动作>`」逐个补。项目内部自带脚本保持原名不动。
+
 **所有项目统一放 `~/Desktop/agent/`，所有命令入口统一放 `~/Desktop/command/`，文件名不带"打开"两字，直接是项目名。** 用户桌面已有这两个目录时直接用，不要另建。
 
 项目文件夹是**自包含**的：里面三套启动器都按脚本自身位置找依赖，整个文件夹挪到哪都能用，不认桌面路径。`command/` 里的只是转发入口，删了不影响项目打开。
@@ -31,6 +40,21 @@ description: 把一个聊天窗口里的产出文件归档到桌面，做成自�
 **默认不再生成桌面根部的成品 HTML 副本**。原因：浏览器在 `file://` 下会拦截 ES Module 和外部 CSS，双击 HTML 必然白屏；副本还依赖 `<base href>` 指向正确位置，文件夹一被挪动就失效。启动器直接 serve 项目文件夹里的入口 HTML，没有这两个问题。用户明确要一份可发送的 HTML 副本时，加 `--with-html`，脚本会生成 `<项目名>.html` 并注入 `<base href="./agent/<项目名>/">` 和 `file://` 防白屏提示。
 
 启动器用 `python3 -m http.server`，Python 3.13 对 `.wasm` 返回 `application/wasm`，其它二进制资源回落到 `application/octet-stream`。端口从 8095 起顺延，`python3` 不在 PATH 时自动查 Homebrew、WorkBuddy 私有目录和 `/usr/bin`。
+
+## 项目类型：静态网页 vs 服务/业务型
+
+skill 适配所有项目，先判类型再决定「双击后干什么」：
+
+| 类型 | 自动判定信号 | 双击启动器做什么 |
+|---|---|---|
+| 静态网页 `static` | 根目录有 `index.html`（或只有 html 资源） | 起 `python3 -m http.server`，浏览器打开页面 |
+| 服务/业务型 `service` | 有 `launchagents/`、`package.json`、根目录有 `*.command`、或没网页入口但需要后端 | 直接 `exec` 项目自带的启动脚本（补跑任务 / 恢复定时服务），**不起网页服务** |
+
+- 自动判定可用 `--launch-mode static|service` 强制覆盖。
+- 服务型用 `--entry-command "立即领取.command"` 指定默认双击哪个脚本；不指定时优先「领取 / 签到 / 立即 / 启动」，其次「恢复」，最后按文件名取第一个。
+- 桌面入口默认名取 `<项目名> <动作>`，动作可用 `--entry-label "自动领取"` 指定，默认取启动脚本名。
+- **默认只出一个入口**；要多入口才加 `--all-command-entries`。交付时再问用户是否需要补其他脚本入口。
+- 判定依据是「项目怎么跑」，不是「有没有 .command」：带命令行的业务项目就该走 service。
 
 ## 执行流程
 
@@ -49,7 +73,7 @@ description: 把一个聊天窗口里的产出文件归档到桌面，做成自�
 脚本默认演练，先跑一遍给用户看计划：
 
 ```bash
-python3 ~/.workbuddy/skills/桌面整理助手/scripts/organize.py \
+python3 ~/.workbuddy/skills/agent对话框整理skill/scripts/organize.py \
   --workspace "<聊天工作区根目录>" \
   --name "<作品名>"
 ```
@@ -65,7 +89,7 @@ python3 ~/.workbuddy/skills/桌面整理助手/scripts/organize.py \
 同一个脚本紧接着做这步。只需第二步时（工作区留空）：
 
 ```bash
-python3 ~/.workbuddy/skills/桌面整理助手/scripts/organize.py \
+python3 ~/.workbuddy/skills/agent对话框整理skill/scripts/organize.py \
   --name "<作品名>" \
   --html "index.html" \
   --apply
@@ -78,6 +102,8 @@ python3 ~/.workbuddy/skills/桌面整理助手/scripts/organize.py \
 - `command/` 里不想放入口时加 `--no-desktop-launcher`，用户直接进项目用 `_启动器`。
 - 会话侧路标默认不写；加 `--with-signpost` 才在工作区生成 `已归档.md`。
 - 命令入口平台默认按当前系统判断，可用 `--platform macos|windows|linux` 强制指定。
+- 服务型项目用 `--launch-mode service`（或自动判定）+ `--entry-command "<脚本名>"`，启动器直接执行项目自带脚本，不起网页服务。
+- 源目录就是 `~/Desktop/agent/<作品名>` 时，第一步**自动跳过**，只补启动入口，不搬任何文件（幂等）。
 
 ### 3. 验证（必做）
 
@@ -87,7 +113,7 @@ python3 ~/.workbuddy/skills/桌面整理助手/scripts/organize.py \
 
 ```bash
 python3 -m http.server 8099 --bind 127.0.0.1 --directory "<作品文件夹>" &
-node ~/.workbuddy/skills/桌面整理助手/scripts/verify.cjs \
+node ~/.workbuddy/skills/agent对话框整理skill/scripts/verify.cjs \
   "http://127.0.0.1:8099/index.html?preview=1" /tmp/verify.png
 ```
 
@@ -101,7 +127,7 @@ node ~/.workbuddy/skills/桌面整理助手/scripts/verify.cjs \
 若用了 `--with-html`，还要验证桌面副本在 `file://` 下显示中文提示而非白屏：
 
 ```bash
-node ~/.workbuddy/skills/桌面整理助手/scripts/verify.cjs \
+node ~/.workbuddy/skills/agent对话框整理skill/scripts/verify.cjs \
   "file://$HOME/Desktop/<urlencode 后的作品名>.html"
 ```
 
@@ -110,10 +136,30 @@ node ~/.workbuddy/skills/桌面整理助手/scripts/verify.cjs \
 ## 硬性约束
 
 - **不删除**任何用户文件；移动/覆盖前校验目标不存在，覆盖已有文件必须 `--force` 且先告知用户。
+- **源目录 == 目标目录** 时绝不搬动，只补启动入口，避免把正在运行的服务目录移走。
 - **不碰** `.workbuddy`、`~/.workbuddy`、系统目录。
 - 归档后核对文件数量和字节数，不一致就停下来报告。
 - 验证失败不要交付，先修。
 - 中文路径用 `urllib.parse.quote` 编码，不要手工拼。
+
+## 意外情况与兜底清单
+
+服务/定时任务型项目最容易在「意外」时掉链子。整理这类项目时，把下面这些当成必须留的逃生口：
+
+1. **定时没触发**：Mac 睡眠 / 关机 / 断网导致 launchd 错过时间 → 保留「立即领取 / 立即补跑」入口，双击补。
+2. **launchd 被系统清理**：系统升级、重启、权限变更后 plist 掉了 → 保留「恢复服务」入口，重装并 bootstrap。
+3. **plist 路径漂移**：项目目录被移动/改名，plist 里写死的旧路径失效 → 恢复脚本按自身位置 `pwd` 重算路径再安装。
+4. **端口被占**：默认端口（如 7788）被别的程序占用 → 脚本检测占用并提示，或换端口。
+5. **运行时路径变了**：homebrew 升级、多版本并存、PATH 不同 → 启动器探测常见路径，找不到就明确报错。
+6. **登录态过期**：cookie/session 失效 → 报 `needs_login`，引导重新登录，而不是静默失败。
+7. **重复领取**：手动补跑撞上定时任务同时跑 → 幂等开关（如 `--skip-if-done`）+ 锁，已领的自动跳过。
+8. **部分平台失败**：网络波动/单站异常 → 只补未完成平台，失败平台名单单独报出。
+9. **窗口一闪而过**：双击启动器报错但看不到 → 脚本末尾 `read` 暂停，等回车再关。
+10. **目录被误搬/被清理**：启动器先检查入口与依赖是否存在，缺了给出明确路径，不静默崩。
+11. **多项目命令撞名**：桌面 `command/` 混装多个项目的「立即领取」→ 一律加项目名前缀。
+12. **skill 自己搬坏服务**：源=目标或服务运行中 → 跳过搬动，只写入入口。
+
+> 原则：**能自动兜的写进脚本，不能自动兜的留一个人工入口。**
 
 ## 常见情况
 
